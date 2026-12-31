@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { checkAgent } from "./agents.ts";
 import { ENGINES, cliEnv, stateHome, writeEngineConfig } from "./config.ts";
 import type { Engine } from "./config.ts";
 import { logCommand, maskArgs } from "./log.ts";
@@ -112,6 +113,10 @@ export async function wrap(argv: string[]): Promise<number> {
       process.stderr.write(`browser-kit: ${label} must match ${NAME}\n`);
       return 2;
     }
+  }
+  if (own.agent) {
+    const problem = checkAgent(own.agent, process.env.PATH ?? "", profilesDir());
+    if (problem) { process.stderr.write(`browser-kit: ${problem}\n`); return 2; }
   }
   if (own.profile && agent === "shared") {
     process.stderr.write("browser-kit: --profile needs --agent (pi or claude), so agents never share logins\n");
