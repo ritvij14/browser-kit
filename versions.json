@@ -1,0 +1,5 @@
+{
+ "playwright": "1.62.0",
+ "camoufox": "0.5.9",
+ "python": "3.14"
+}

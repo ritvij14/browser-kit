@@ -1,0 +1,3 @@
+#!/bin/sh
+self=$(realpath "$0")
+exec node "$(dirname "$self")/../src/cli.ts" "$@"
