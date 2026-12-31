@@ -1,4 +1,5 @@
 import { doctor } from "./doctor.ts";
+import { commandHelp, commandsJson, docs, ownOptionsText } from "./help.ts";
 import { install } from "./install.ts";
 import { wrap } from "./wrap.ts";
 
@@ -12,12 +13,13 @@ Browsing (Playwright CLI commands, with managed safety defaults)
   browser-kit [options] open [url]
   browser-kit [options] <command> [args]
 
+Finding commands
+  browser-kit commands --json       every command with its arguments, in one call
+  browser-kit <command> --help      details for one command
+  browser-kit docs [topic]          reference guides for the installed version
+
 Options
-  --engine=chromium|firefox|webkit|camoufox   default: chromium for local addresses, firefox otherwise
-  --agent=pi|claude                           name of the calling agent
-  --session=<name>                            reuse one browser across commands (default: "default")
-  --profile=<name>                            keep logins in a saved profile (needs --agent)
-  --headed                                    show the window (only when the owner wants to watch)
+${ownOptionsText()}
 `;
 
 const argv = process.argv.slice(2);
@@ -27,8 +29,11 @@ const command = argv.find((a, i) => !a.startsWith("-") && !VALUE_FLAGS.has(argv[
 let code: number;
 if (command === "install") code = await install(argv.slice(1));
 else if (command === "doctor") code = await doctor();
+else if (command === "commands") code = commandsJson();
+else if (command === "docs") code = docs(argv[argv.indexOf("docs") + 1]);
 else if (!command) {
   process.stdout.write(USAGE);
   code = wantsHelp || argv.length === 0 ? 0 : 2;
-} else code = await wrap(argv);
+} else if (wantsHelp) code = commandHelp(command);
+else code = await wrap(argv);
 process.exit(code);
