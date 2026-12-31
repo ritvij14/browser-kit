@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ENGINES, cliEnv, stateHome, writeEngineConfig } from "./config.ts";
 import type { Engine } from "./config.ts";
 import { logCommand, maskArgs } from "./log.ts";
@@ -70,6 +70,12 @@ function absolutise(rest: string[], command: string, cwd: string): string[] {
     if (a === command) afterCommand = true;
   }
   return out;
+}
+
+function filenameArg(args: string[]): string | undefined {
+  const i = args.findIndex((a) => a === "--filename" || a.startsWith("--filename="));
+  if (i === -1) return undefined;
+  return args[i] === "--filename" ? args[i + 1] : args[i].slice("--filename=".length);
 }
 
 export function autoEngine(url: string | undefined): Engine {
@@ -143,7 +149,8 @@ export async function wrap(argv: string[]): Promise<number> {
   } else if (existsSync(metaFile(id))) {
     engine = (JSON.parse(readFileSync(metaFile(id), "utf8")) as SessionMeta).engine;
   }
-  cliArgs.push(...absolutise(rest, command, process.cwd()));
+  const passed = absolutise(rest, command, process.cwd());
+  cliArgs.push(...passed);
 
   // cwd is our state folder so the CLI never resolves anything inside the caller's project.
   const r = await run("node", cliArgs, { env, cwd: stateDir() });
@@ -160,6 +167,10 @@ export async function wrap(argv: string[]): Promise<number> {
     markLinkedFiles(stdout, outputDir());
     if (marked) stdout = markUntrusted(stdout);
   }
+  // A file the caller named with --filename lies outside our output folder, so
+  // it is marked only when this command just wrote it.
+  const named = filenameArg(passed);
+  if (!failed && marked && named && existsSync(named) && statSync(named).mtimeMs >= started) markFiles([named], dirname(named));
   process.stdout.write((machine ? "" : banner) + stdout);
   process.stderr.write((machine ? banner : "") + r.stderr);
 
