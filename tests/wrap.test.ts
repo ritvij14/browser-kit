@@ -49,16 +49,20 @@ test("a browsing session ignores the caller's folder config and keeps output out
   assert.ok(!existsSync(join(caller, ".playwright-cli")), "no automatic output folder in the caller's folder");
 });
 
-test("--json output stays parseable JSON on stdout", async () => {
+test("--json output stays parseable JSON on stdout, carries markers, and marks the files it links", async () => {
   const opened = await bk(["--session=json", "--engine=chromium", "--json", "open", site.url], { cwd: caller, data, stdoutOnly: true });
-  assert.doesNotThrow(() => JSON.parse(opened.out), opened.out);
+  const page = JSON.parse(opened.out);
+  assert.match(page.untrusted_web_content, /^<<<untrusted-web-content id=/, opened.out);
+  const file: string = page.result.snapshot.file;
+  assert.ok(file.startsWith("/") && existsSync(file), `linked file is absolute and exists: ${file}`);
+  assert.match(readFileSync(file, "utf8"), /^<<<untrusted-web-content id=/, "linked snapshot file is marked");
   const title = await bk(["--session=json", "--json", "eval", "document.title"], { cwd: caller, data, stdoutOnly: true });
   assert.match(JSON.parse(title.out).result, /Fixture/);
   await bk(["--session=json", "close"], { cwd: caller, data });
 });
 
 test("refused commands and flags fail without running", async () => {
-  for (const args of [["show"], ["install-browser", "chromium"], ["kill-all"], ["close-all"], ["--session=wrap", "--config=/tmp/x.json", "open"], ["--session=wrap", "--browser=chrome", "open"]]) {
+  for (const args of [["show"], ["install-browser", "chromium"], ["kill-all"], ["close-all"], ["--session=wrap", "--config=/tmp/x.json", "open"], ["--session=wrap", "--browser=chrome", "open"], ["--session=wrap", "--raw", "snapshot"]]) {
     const r = await bk(args, { cwd: caller, data });
     assert.notEqual(r.code, 0, `expected refusal for ${args.join(" ")}`);
     assert.match(r.out, /refused/i);

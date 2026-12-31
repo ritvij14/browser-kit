@@ -3,7 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { ENGINES, cliEnv, stateHome, writeEngineConfig } from "./config.ts";
 import type { Engine } from "./config.ts";
 import { logCommand, maskArgs } from "./log.ts";
-import { UNMARKED_COMMANDS, absoluteLinks, markLinkedFiles, markUntrusted } from "./markers.ts";
+import { UNMARKED_COMMANDS, absoluteLinks, markFiles, markJson, markLinkedFiles, markUntrusted } from "./markers.ts";
 import { currentSet, outputDir, profilesDir, stateDir } from "./paths.ts";
 import { run } from "./run.ts";
 
@@ -21,6 +21,7 @@ export const REFUSED_COMMANDS: Record<string, string> = {
 export const REFUSED_FLAGS: Record<string, string> = {
   "--config": "browser-kit always uses its own config",
   "--browser": "use --engine",
+  "--raw": "its output carries no untrusted-content markers; use --json",
   "--persistent": "use --profile with --agent",
   "--extension": "attaching to other browsers is not enabled",
   "--cdp": "attaching to other browsers is not enabled",
@@ -147,13 +148,17 @@ export async function wrap(argv: string[]): Promise<number> {
   // cwd is our state folder so the CLI never resolves anything inside the caller's project.
   const r = await run("node", cliArgs, { env, cwd: stateDir() });
   const failed = r.code !== 0 || /^### Error/m.test(r.stdout);
-  // Machine-readable modes keep stdout exactly as the CLI printed it.
-  const machine = rest.includes("--json") || rest.includes("--raw");
+  const machine = rest.includes("--json");
   let stdout = r.stdout;
-  if (!machine) {
+  const marked = stdout.trim() !== "" && !UNMARKED_COMMANDS.has(command);
+  if (machine) {
+    const files: string[] = [];
+    if (marked) stdout = markJson(stdout, stateDir(), files);
+    markFiles(files, outputDir());
+  } else {
     stdout = absoluteLinks(stdout, stateDir());
     markLinkedFiles(stdout, outputDir());
-    if (stdout.trim() && !UNMARKED_COMMANDS.has(command)) stdout = markUntrusted(stdout);
+    if (marked) stdout = markUntrusted(stdout);
   }
   process.stdout.write((machine ? "" : banner) + stdout);
   process.stderr.write((machine ? banner : "") + r.stderr);

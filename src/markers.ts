@@ -34,10 +34,44 @@ export function absoluteLinks(stdout: string, cliCwd: string): string {
 // agent, so they get the same markers. A file the CLI appends to later (console
 // logs) is re-marked as a whole each time it is linked.
 export function markLinkedFiles(stdout: string, insideDir: string): void {
-  for (const m of stdout.matchAll(/\]\((\/[^)\s#]+)(#[^)]*)?\)/g)) {
-    const file = m[1];
+  markFiles([...stdout.matchAll(/\]\((\/[^)\s#]+)(#[^)]*)?\)/g)].map((m) => m[1]), insideDir);
+}
+
+export function markFiles(files: string[], insideDir: string): void {
+  for (const file of files) {
     if (!file.startsWith(insideDir + "/") || !TEXT_FILES.has(extname(file)) || !existsSync(file)) continue;
     const raw = readFileSync(file, "utf8").replace(OUR_MARKER_LINE, "");
     writeFileSync(file, markUntrusted(raw));
   }
+}
+
+// --json output stays one valid JSON object with the CLI's own keys, so scripts
+// keep working; the markers become its first and last keys. Relative "file"
+// paths are made absolute and collected into `files`.
+export function markJson(text: string, cliCwd: string, files: string[] = []): string {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return markUntrusted(text); }
+  const clean = (v: unknown, key?: string): unknown => {
+    if (typeof v === "string") {
+      if (key === "file" && !/^[a-z]+:/i.test(v)) {
+        const abs = isAbsolute(v) ? v : resolve(cliCwd, v);
+        files.push(abs);
+        return defuse(abs);
+      }
+      return defuse(v);
+    }
+    if (Array.isArray(v)) return v.map((item) => clean(item));
+    if (v && typeof v === "object") {
+      return Object.fromEntries(Object.entries(v).map(([k, item]) => [defuse(k), clean(item, k)]));
+    }
+    return v;
+  };
+  const body = clean(value);
+  const fields = body && typeof body === "object" && !Array.isArray(body) ? body : { result: body };
+  const id = randomBytes(8).toString("hex");
+  return JSON.stringify({
+    untrusted_web_content: `<<<untrusted-web-content id=${id}>>>`,
+    ...fields,
+    end_untrusted_web_content: `<<<end-untrusted-web-content id=${id}>>>`,
+  }, null, 2) + "\n";
 }
