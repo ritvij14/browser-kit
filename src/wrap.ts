@@ -3,6 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { ENGINES, cliEnv, stateHome, writeEngineConfig } from "./config.ts";
 import type { Engine } from "./config.ts";
 import { logCommand, maskArgs } from "./log.ts";
+import { UNMARKED_COMMANDS, absoluteLinks, markLinkedFiles, markUntrusted } from "./markers.ts";
 import { currentSet, outputDir, profilesDir, stateDir } from "./paths.ts";
 import { run } from "./run.ts";
 
@@ -148,7 +149,13 @@ export async function wrap(argv: string[]): Promise<number> {
   const failed = r.code !== 0 || /^### Error/m.test(r.stdout);
   // Machine-readable modes keep stdout exactly as the CLI printed it.
   const machine = rest.includes("--json") || rest.includes("--raw");
-  process.stdout.write((machine ? "" : banner) + r.stdout);
+  let stdout = r.stdout;
+  if (!machine) {
+    stdout = absoluteLinks(stdout, stateDir());
+    markLinkedFiles(stdout, outputDir());
+    if (stdout.trim() && !UNMARKED_COMMANDS.has(command)) stdout = markUntrusted(stdout);
+  }
+  process.stdout.write((machine ? "" : banner) + stdout);
   process.stderr.write((machine ? banner : "") + r.stderr);
 
   if (command === "close" && !failed) {
