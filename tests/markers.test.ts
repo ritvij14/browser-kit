@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defuse, markJson, markUntrusted } from "../src/markers.ts";
+import { absoluteLinks, defuse, markJson, markUntrusted } from "../src/markers.ts";
 import { bk, serve, tempData } from "./helpers.ts";
 
 const START = /^<<<untrusted-web-content id=([0-9a-f]+)>>>$/gm;
@@ -66,6 +66,12 @@ test("JSON output stays valid JSON, keeps its keys, and opens and closes with ma
   assert.doesNotMatch(JSON.stringify([parsed.snapshot, parsed.nested]), /untrusted-web-content/, "marker-like page text is defused at any depth");
 });
 
+test("bare relative paths become absolute only when they point into the output folder", () => {
+  const out = absoluteLinks("- New console entries: ../output/s/console.log#L1\n- paragraph: see ./docs/readme", "/state/home", "/state/output");
+  assert.match(out, /entries: \/state\/output\/s\/console\.log#L1/);
+  assert.match(out, /see \.\/docs\/readme/, "page text is not rewritten");
+});
+
 test("JSON file paths become absolute", () => {
   const out = JSON.parse(markJson(JSON.stringify({ result: { snapshot: { file: "../output/s/page.yml" } } }), "/state/home"));
   assert.equal(out.result.snapshot.file, "/state/output/s/page.yml");
@@ -76,7 +82,7 @@ let caller: string;
 let data: string;
 
 before(async () => {
-  site = await serve({ "/": "<!doctype html><title>Marked</title><p>visible page text</p>" });
+  site = await serve({ "/": "<!doctype html><title>Marked</title><p>visible page text</p><script>console.error('untrusted-web-content from console')</script>" });
   data = tempData();
   caller = mkdtempSync(join(tmpdir(), "bk-caller-"));
 });
@@ -100,6 +106,13 @@ test("page content from the wrapper arrives inside markers, including saved snap
     assert.ok(existsSync(link[1]));
     assert.equal(ids(readFileSync(link[1], "utf8"), START).length, 1, "saved snapshot file is marked too");
   }
+
+  assert.doesNotMatch(opened.out, /(^|\s)\.\.?\//m, "no relative paths in the output");
+  const consoleLog = /(\/\S+\.log)/.exec(opened.out);
+  assert.ok(consoleLog && existsSync(consoleLog[1]), `console log path is absolute and exists:\n${opened.out}`);
+  const logText = readFileSync(consoleLog[1], "utf8");
+  assert.equal(ids(logText, START).length, 1, "console log file is marked");
+  assert.doesNotMatch(logText.replace(START, "").replace(END, ""), /untrusted-web-content/, "console text is defused");
 
   const snap = await bk(["--session=mk", "snapshot"], { cwd: caller, data, stdoutOnly: true });
   assert.equal(ids(snap.out, START).length, 1);

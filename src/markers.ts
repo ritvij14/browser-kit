@@ -52,20 +52,27 @@ export function markUntrusted(text: string): string {
   return `<<<untrusted-web-content id=${id}>>>\n${body}<<<end-untrusted-web-content id=${id}>>>\n`;
 }
 
-// The CLI prints file links relative to its own working folder (our state
-// folder), which means nothing to the caller. Make them absolute.
-export function absoluteLinks(stdout: string, cliCwd: string): string {
-  return stdout.replace(/\]\(([^)\s]+)\)/g, (whole, target: string) => {
-    if (isAbsolute(target) || /^[a-z]+:/i.test(target)) return whole;
-    return `](${resolve(cliCwd, target)})`;
-  });
+// The CLI prints file paths relative to its own working folder (our state
+// folder), which means nothing to the caller. Make them absolute, both inside
+// markdown links and bare ("New console entries: ../output/..."). Bare paths
+// change only when they point into `outputDir`, so page text stays as written.
+export function absoluteLinks(stdout: string, cliCwd: string, outputDir: string): string {
+  return stdout
+    .replace(/\]\(([^)\s]+)\)/g, (whole, target: string) => {
+      if (isAbsolute(target) || /^[a-z]+:/i.test(target)) return whole;
+      return `](${resolve(cliCwd, target)})`;
+    })
+    .replace(/(^|\s)(\.\.?\/[^\s)#]+)/gm, (whole, lead: string, target: string) => {
+      const abs = resolve(cliCwd, target);
+      return abs.startsWith(outputDir + "/") ? lead + abs : whole;
+    });
 }
 
 // Snapshot, console and network files the CLI saves can be read directly by an
 // agent, so they get the same markers. A file the CLI appends to later (console
 // logs) is re-marked as a whole each time it is linked.
 export function markLinkedFiles(stdout: string, insideDir: string): void {
-  markFiles([...stdout.matchAll(/\]\((\/[^)\s#]+)(#[^)]*)?\)/g)].map((m) => m[1]), insideDir);
+  markFiles([...stdout.matchAll(/(?:\]\(|^|\s)(\/[^)\s#]+)/gm)].map((m) => m[1]), insideDir);
 }
 
 export function markFiles(files: string[], insideDir: string): void {

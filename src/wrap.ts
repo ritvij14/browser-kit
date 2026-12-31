@@ -163,7 +163,7 @@ export async function wrap(argv: string[]): Promise<number> {
     if (marked) stdout = markJson(stdout, stateDir(), files);
     markFiles(files, outputDir());
   } else {
-    stdout = absoluteLinks(stdout, stateDir());
+    stdout = absoluteLinks(stdout, stateDir(), outputDir());
     markLinkedFiles(stdout, outputDir());
     if (marked) stdout = markUntrusted(stdout);
   }
