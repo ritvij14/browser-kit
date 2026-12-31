@@ -5,14 +5,45 @@ import { extname, isAbsolute, resolve } from "node:path";
 // Commands whose output carries no page-controlled text.
 export const UNMARKED_COMMANDS = new Set(["close", "list", "delete-data"]);
 
-const MARKER_WORD = /(end-)?untrusted-web-content/gi;
+// Matched against the plain copy built by `skeleton`, so separators may vary.
+const MARKER_WORD = /(end[^a-z0-9]{0,5})?untrusted[^a-z0-9]{0,5}web[^a-z0-9]{0,5}content/g;
+// Non-Latin letters that look like the Latin letters of the marker word.
+const LOOK_ALIKES: Record<string, string> = {
+  "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ѕ": "s",
+  "ԁ": "d", "ԝ": "w", "ь": "b", "т": "t", "г": "r", "п": "n", "ս": "u", "ո": "n",
+  "α": "a", "ε": "e", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "ν": "v", "ω": "w", "ι": "i", "ϲ": "c",
+};
 const OUR_MARKER_LINE = /^<<<(end-)?untrusted-web-content id=[0-9a-f]+>>>\n?/gm;
 const TEXT_FILES = new Set([".yml", ".yaml", ".md", ".log", ".txt"]);
 
 // Page text that imitates a marker is rewritten, so only browser-kit can open
 // or close a section.
 export function defuse(text: string): string {
-  return text.replace(MARKER_WORD, "[marker-text-removed]");
+  const { plain, from } = skeleton(text);
+  const spans = [...plain.matchAll(MARKER_WORD)].map((m) => {
+    const last = from[m.index + m[0].length - 1];
+    return [from[m.index], last + String.fromCodePoint(text.codePointAt(last)!).length];
+  });
+  let out = text;
+  for (const [start, end] of spans.reverse()) out = out.slice(0, start) + "[marker-text-removed]" + out.slice(end);
+  return out;
+}
+
+// A lowercase copy without invisible characters or accent marks, with
+// fullwidth and look-alike letters turned into plain ones. `from[i]` is the
+// index in `text` that produced `plain[i]`.
+function skeleton(text: string): { plain: string; from: number[] } {
+  let plain = "";
+  const from: number[] = [];
+  let i = 0;
+  for (const ch of text) {
+    for (const c of ch.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "").toLowerCase()) {
+      plain += LOOK_ALIKES[c] ?? c;
+      from.push(i);
+    }
+    i += ch.length;
+  }
+  return { plain, from };
 }
 
 export function markUntrusted(text: string): string {
