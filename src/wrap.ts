@@ -133,6 +133,7 @@ export async function wrap(argv: string[]): Promise<number> {
       output: join(outputDir(), id),
       headed: own.headed,
       userDataDir: profileDir && join(profileDir, engine),
+      identityFile: profileDir && join(profileDir, "camoufox-identity.json"),
     });
     writeFileSync(metaFile(id), JSON.stringify(meta));
     cliArgs.push(`--config=${configFile}`);
